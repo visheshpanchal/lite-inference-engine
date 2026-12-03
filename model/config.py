@@ -1,6 +1,6 @@
 # We will qwen3-0.6B param model
 from dataclasses import dataclass
-
+import torch
 
 @dataclass
 class Config:
@@ -21,3 +21,9 @@ class Config:
 
     # Rope
     rope_theta: float = 1_000_000.0
+
+    # Device and Tensor config
+    device: str = "cuda" if torch.cuda.is_available() else "cpu"
+    dtype: torch.dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float16
+
+

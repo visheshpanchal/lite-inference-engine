@@ -1,10 +1,12 @@
+import time
+
+import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from model.norm import RMSNorm
-import torch
 
-from model.config import Config
 from model.attention import GroupQueryAttention
+from model.config import Config
+from model.norm import RMSNorm
 from model.rope import RotaryEmbedding
 
 
@@ -56,18 +58,19 @@ class Qwen3(nn.Module):
         # Mask
         attn_mask = torch.ones((T, T), dtype=torch.bool, device=input_ids.device).tril(diagonal=0)
 
-
         for layer in self.layers:
             d = layer(d, cos, sin, attn_mask)
 
         return self.norm(d)
 
+
 class Qwen3CausalLM(nn.Module):
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, mc: dict):
         super().__init__()
         self.cfg = cfg
         self.model = Qwen3(cfg)
         self.lm_head = nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
+        self.mc = mc
 
     def forward(self, input_ids: torch.Tensor):
         logits = self.lm_head(self.model(input_ids)).float()
@@ -77,19 +80,39 @@ class Qwen3CausalLM(nn.Module):
     def generate(self, input_ids, max_next_token=256, eos_token_ids=(151645, 151643)):
 
         finished = torch.zeros(input_ids.size(0), dtype=torch.bool, device=input_ids.device)
-        for _ in range(max_next_token):
-            logits = self(input_ids)
+        n_out = torch.zeros(input_ids.size(0), dtype=torch.int)
+
+        logits = self(input_ids)
+        t_n = torch.full((input_ids.size(0),), float("nan"), dtype=torch.float64)
+        t_i = []
+        for index in range(max_next_token):
             logits = logits[:, -1, :]  # last token
             next_token = torch.argmax(torch.softmax(logits, dim=-1), dim=-1)
             next_token = next_token.unsqueeze(-1)
+
+            if input_ids.is_cuda:
+                torch.cuda.synchronize()
+            t = time.perf_counter()
+            if index == 0:
+                # first output token arrived
+                self.mc["t_1"] = t
+            t_i.append(t)
+
             input_ids = torch.cat([input_ids, next_token], dim=1)
-            finished |= torch.isin(next_token.squeeze(1),
-                                   torch.tensor(eos_token_ids, device=input_ids.device))
+
+            is_eos = torch.isin(next_token.squeeze(1),
+                                torch.tensor(eos_token_ids, device=input_ids.device))
+            newly_finished = is_eos & ~finished
+            t_n[newly_finished.cpu()] = t
+            n_out += (~finished).int().cpu()
+            finished |= is_eos
             if finished.all():
                 break
 
+            logits = self(input_ids)
+
+        t_n[~finished.cpu()] = t_i[-1]
+        self.mc["t_n"] = t_n
+        self.mc["n_out"] = n_out
+        self.mc["t_i"] = t_i
         return input_ids
-
-
-
-
