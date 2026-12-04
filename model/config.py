@@ -1,12 +1,14 @@
 # We will qwen3-0.6B param model
 from dataclasses import dataclass
+
 import torch
+
 
 @dataclass
 class Config:
     vocab_size: int = 151936
     hidden_size: int = 1024
-    intermediate_size:int = 3072
+    intermediate_size: int = 3072
     num_kv_heads: int = 8
     head_dim: int = 128
     num_q_heads: int = 16
@@ -26,4 +28,5 @@ class Config:
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
     dtype: torch.dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float16
 
-
+    # Cache
+    use_cache: bool = True
