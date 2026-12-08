@@ -1,38 +1,29 @@
-import torch
+import random
 
-from bench.engine import Engine
-from bench.graph import Graph
-from bench.inference import Inference
-from bench.kv_cache import KVCache, KVCacheConfig
-from bench.metrics import Metrics
-from model.config import Config
+from bench.scheduler import ContinuousBatchScheduler, ContinuousBatchConfig
+from model.config import Config as ModelConfig
+from prompts import any_prompt
 
 GLOBAL_METRICS = dict()
+RANDOM_RNG = random.Random(42)
 
 
 def main():
-    config = Config()
-    inference = Inference(config, GLOBAL_METRICS)
-    engine = Engine(config)
+    model_config = ModelConfig()
+    scheduler_config = ContinuousBatchConfig()
+    scheduler = ContinuousBatchScheduler(model_config, scheduler_config)
 
-    engine.add_prompt("Hello world")
-    engine.add_prompt("I want good programming language to start coding.")
-    cache = KVCache(KVCacheConfig(
-        num_layers=config.num_layers,
-        batch_size=engine.get_batch_size(),
-        num_heads=config.num_kv_heads,
-        head_dim=config.head_dim,
-        max_seq_len=512,
-        device=torch.device(config.device),
-        dtype=config.dtype,
-    ))
-    inference.process(engine, cache)
+    prompts = any_prompt(RANDOM_RNG, 20)
+    scheduler.add_requests(prompts)
 
-    # Metrics
-    metrics = Metrics(GLOBAL_METRICS, engine.get_batch_size())
-    out = metrics.compute()
-    graph = Graph(out)
-    graph.save("v1_kv_cache_implementation.png")
+    while scheduler.wait():
+        chunks = scheduler.get_chunk_batch()
+        for c in chunks:
+            if c.finished:
+                print(f"[req {c.request_id}] finished ({c.finish_reason})")
+
+    for req in sorted(scheduler.finished, key=lambda r: r.request_id):
+        print(f"Request: {req.request_id} ({len(req.output_token_ids)} tokens, {req.finish_reason})")
 
 
 if __name__ == "__main__":

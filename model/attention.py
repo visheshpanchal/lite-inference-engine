@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from bench.kv_cache import KVCache
+from bench.kv_cache import ContinuousKVCache
 from model.config import Config
 from model.norm import RMSNorm
 from model.rope import apply_rope
@@ -40,7 +40,7 @@ class GroupQueryAttention(nn.Module):
 
         return x.view(B, T, self.cfg.num_attention_heads, self.cfg.head_dim)
 
-    def forward(self, x: torch.Tensor, cos, sin, attn_mask: torch.Tensor, cache: KVCache) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, cos, sin, attn_mask: torch.Tensor, cache: ContinuousKVCache) -> torch.Tensor:
         B, T, hidden_dim = x.shape
 
         q = self.q_proj(x).view(B, T, self.cfg.num_q_heads, self.cfg.head_dim)  # B, T, 16, 128
