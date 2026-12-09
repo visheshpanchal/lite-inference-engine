@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import torch
@@ -37,6 +38,7 @@ class Inference:
 
     def prefill(self, request: Request, cache: ContinuousKVCache) -> int:
         """Prompt KV Cache"""
+        request.metrics.t_process = time.perf_counter()
         input_ids = torch.tensor([request.prompt_token_ids], device=self.config.device)
         next_tokens = self.model.generate_continuous_batch(input_ids, cache, [request.slot])
         return int(next_tokens[0])

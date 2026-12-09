@@ -7,11 +7,12 @@ from bench.data_models import Chunk, Request, Status
 from bench.inference import Inference
 from bench.kv_cache import ContinuousKVCache, KVCacheConfig
 from model.config import Config as ModelConfig
+import time
 
 
 @dataclass
 class ContinuousBatchConfig:
-    batch_size: int = field(default=8)          # max request
+    batch_size: int = field(default=16)          # max request
     max_seq_len: int = field(default=2048)      # prompt + output tokens per slot
 
 
@@ -52,6 +53,8 @@ class ContinuousBatchScheduler:
         for request in requests:
             if isinstance(request, str):
                 request = Request(prompt=request)
+            if request.metrics.t_send == 0.0:
+                request.metrics.t_send = time.perf_counter()
             request.prompt_token_ids = self._inference.encode(request.prompt)
             request.status = Status.WAITING
             self.waiting_queue.append(request)
@@ -61,6 +64,7 @@ class ContinuousBatchScheduler:
         """
         Add token_id to request.
         """
+        now = time.perf_counter()
         text = self._inference.decode_token(token_id)
         request.output_token_ids.append(token_id)
         request.output_text += text
@@ -72,6 +76,15 @@ class ContinuousBatchScheduler:
         elif request.num_tokens >= self.scheduler_cfg.max_seq_len:
             request.finish_reason = "max_seq_len"
 
+        # Metrics Update
+        metrics = request.metrics
+        if metrics.n_out == 0:
+            metrics.t_1 = now
+        metrics.n_out += 1
+        metrics.t_i.append(now)
+        if request.finish_reason is not None:
+            metrics.t_n = now
+
         return Chunk(request.request_id, text, token_id,
                      finished=request.finish_reason is not None, finish_reason=request.finish_reason)
 
@@ -80,6 +93,7 @@ class ContinuousBatchScheduler:
             req.status = Status.COMPLETED
             self.batch.free(req.slot)
             req.slot = None
+            req.metrics.t_end = time.perf_counter()
             self.still_processing.remove(req)
             self.finished.append(req)
 
@@ -93,6 +107,7 @@ class ContinuousBatchScheduler:
             if len(req.prompt_token_ids) >= self.scheduler_cfg.max_seq_len:
                 req.status = Status.COMPLETED
                 req.finish_reason =  "long_prompt"
+                req.metrics.t_end = time.perf_counter()
                 self.finished.append(req)
                 chunks.append(Chunk(req.request_id, "", -1, True, req.finish_reason))
                 continue

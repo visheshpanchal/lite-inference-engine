@@ -5,11 +5,24 @@ from typing import List
 
 c = count()
 
+
 class Status(Enum):
     NOT_STARTED = auto()
     WAITING = auto()
     RUNNING = auto()
     COMPLETED = auto()
+
+
+@dataclass
+class RequestMetrics:
+    t_send: float = field(default=0.0)  # When request send to process
+    t_process: float = field(default=0.0) # When request start processing
+    t_1: float = field(default=0.0)  # When first token come after prefill phase
+    t_n: float = field(default=0.0)  # when last token out in decode phase
+    t_end: float = field(default=0.0)  # When Request End of process
+
+    n_out: int = field(default=0)  # total number of token generated
+    t_i: list[float] = field(default_factory=list)  # each token timestamp
 
 
 @dataclass
@@ -27,6 +40,8 @@ class Request:
     finish_reason: str | None = None
     slot: int | None = None
 
+    metrics: RequestMetrics = field(default_factory=RequestMetrics)
+
     @property
     def last_token_id(self) -> int:
         return self.output_token_ids[-1]
@@ -39,8 +54,7 @@ class Request:
 @dataclass
 class Chunk:
     request_id: int
-    chunk: str          # decoded text
-    chunk_token: int    # token id
+    chunk: str  # decoded text
+    chunk_token: int  # token id
     finished: bool = False
     finish_reason: str | None = None
-
